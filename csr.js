@@ -70,19 +70,23 @@
             var uriSans = [];
 
             for (var i = 0; i < sanCounter; i++) {
-                var typeEl = document.getElementById('san_type_' + i);
-                var valEl = document.getElementById('san_value_' + i);
-                if (!typeEl || !valEl) continue;
-                var type = typeEl.value;
-                var value = valEl.value.trim();
-                if (!value) continue;
-                if (type === 'DNS') dnsSans.push(value);
-                else if (type === 'IP') ipSans.push(value);
-                else if (type === 'Email') emailSans.push(value);
-                else if (type === 'URI') uriSans.push(value);
+                 var typeEl = document.getElementById('san_type_' + i);
+                 var valEl = document.getElementById('san_value_' + i);
+                 if (!typeEl || !valEl) continue;
+                 var type = typeEl.value;
+                 var value = valEl.value.trim();
+                 if (!value) continue;
+                 if (type === 'DNS') dnsSans.push(value);
+                 else if (type === 'IP') ipSans.push(value);
+                 else if (type === 'Email') emailSans.push(value);
+                 else if (type === 'URI') uriSans.push(value);
+             }
+
+            if (cn && dnsSans.indexOf(cn) === -1) {
+                dnsSans.unshift(cn);
             }
 
-            try {
+             try {
                 validateInputs(cn, c, dnsSans, ipSans, emailSans, uriSans, keysize);
             } catch (err) {
                 resultsDiv.innerHTML = '<div class="error"><pre>' + escapeHtml(err.message) + '</pre></div>';
@@ -561,4 +565,3 @@ function bytesToBase64(bytes) {
             return sb;
         }
     })();
-    
