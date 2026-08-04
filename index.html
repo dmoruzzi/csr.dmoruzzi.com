@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Referrer-Policy" content="no-referrer">
+    <meta http-equiv="X-Content-Type-Options" content="nosniff">
+    <title>CSR Generator</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>CSR Generator</h1>
+        <form id="csr-form">
+            <label>Hostname</label>
+            <input type="text" id="cn" name="cn" required>
+
+            <label>Organization</label>
+            <input type="text" id="o" name="o" value="">
+
+            <label>Organizational Unit</label>
+            <input type="text" id="ou" name="ou" value="">
+
+            <label>City</label>
+            <input type="text" id="l" name="l" value="">
+
+            <label>State</label>
+            <input type="text" id="st" name="st" value="">
+
+            <label>Country (2 chars)</label>
+            <input type="text" id="c" name="c" maxlength="2" value="US">
+
+            <h2>Subject Alternative Names</h2>
+            <div id="sans">
+                <div class="san-row">
+                    <select id="san_type_0" name="san_type">
+                        <option value="DNS">DNS</option>
+                        <option value="IP">IP (v4/v6)</option>
+                        <option value="Email">Email</option>
+                        <option value="URI">URI</option>
+                    </select>
+                    <input type="text" id="san_value_0" name="san_value" placeholder="Value">
+                </div>
+            </div>
+            <button type="button" id="add-san">+ Add SAN</button>
+
+            <h2>Key Type</h2>
+            <label><input type="radio" name="keytype" value="RSA" checked> RSA</label>
+            <label><input type="radio" name="keytype" value="ECDSA"> ECDSA</label>
+
+            <h2>Key Size</h2>
+            <label><input type="radio" name="keysize" value="2048"> 2048</label>
+            <label><input type="radio" name="keysize" value="3072"> 3072</label>
+            <label><input type="radio" name="keysize" value="4096" checked> 4096</label>
+            <label><input type="radio" name="keysize" value="P-256"> P-256</label>
+            <label><input type="radio" name="keysize" value="P-384"> P-384</label>
+
+            <button type="submit">Generate CSR</button>
+        </form>
+
+        <div id="results"></div>
+</div>
+
+    <script src="csr.js"></script>
+</body>
+</html>
