@@ -4,8 +4,78 @@
 
         var sanCounter = 1;
         var MAX_SAN = 20;
+        var latestKeyPem = '';
+        var latestCsrPem = '';
+        var latestConfig = '';
+        var latestCommands = '';
 
-        document.getElementById('add-san').addEventListener('click', function() {
+        var statusEl = document.getElementById('status');
+        function setStatus(text, state) {
+            if (!statusEl) return;
+            statusEl.textContent = text;
+            statusEl.className = state || '';
+        }
+
+        var themeBtn = document.getElementById('btn-theme');
+        var THEME_KEY = 'csr_theme';
+
+        function applyTheme(theme) {
+            var dark = theme === 'dark';
+            document.documentElement.classList.toggle('dark', dark);
+            if (themeBtn) themeBtn.textContent = dark ? 'Light Mode' : 'Dark Mode';
+            try {
+                if (dark) localStorage.setItem(THEME_KEY, 'dark');
+                else localStorage.removeItem(THEME_KEY);
+            } catch (e) {}
+        }
+
+        var savedTheme = null;
+        try { savedTheme = localStorage.getItem(THEME_KEY); } catch (e) {}
+        applyTheme(savedTheme === 'dark' ? 'dark' : 'light');
+
+        if (themeBtn) {
+            themeBtn.addEventListener('click', function() {
+                applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+            });
+        }
+
+        document.getElementById('btn-add-san').addEventListener('click', function() {
+            addSanRow();
+            var sanInputs = document.querySelectorAll('#sans .san-row:not(.san-row-locked) input');
+            if (sanInputs.length) sanInputs[sanInputs.length - 1].focus();
+        });
+
+        document.getElementById('btn-copy-key').addEventListener('click', function() {
+            copyText(latestKeyPem, this);
+        });
+        document.getElementById('btn-copy-csr').addEventListener('click', function() {
+            copyText(latestCsrPem, this);
+        });
+
+        document.getElementById('btn-key').addEventListener('click', function() {
+            if (latestKeyPem) downloadBlob(latestKeyPem, 'private.key', 'application/octet-stream');
+        });
+        document.getElementById('btn-csr').addEventListener('click', function() {
+            if (latestCsrPem) downloadBlob(latestCsrPem, 'request.csr', 'application/octet-stream');
+        });
+        document.getElementById('btn-config').addEventListener('click', function() {
+            if (latestConfig) downloadBlob(latestConfig, 'openssl.cnf', 'text/plain');
+        });
+
+        document.getElementById('results').addEventListener('click', function(e) {
+            var btn = e.target && e.target.closest ? e.target.closest('.box-copy') : null;
+            if (!btn) return;
+            var copyData = {
+                config: latestConfig,
+                commands: latestCommands,
+                key: latestKeyPem,
+                csr: latestCsrPem
+            };
+            var text = copyData[btn.getAttribute('data-copy')];
+            if (text) copyText(text, btn);
+        });
+
+        function addSanRow(type, value) {
             if (sanCounter >= MAX_SAN) return;
             var container = document.getElementById('sans');
             var div = document.createElement('div');
@@ -17,14 +87,377 @@
                 '<option value="URI">URI</option>' +
                 '</select>' +
                 '<input type="text" id="san_value_' + sanCounter + '" name="san_value" placeholder="Value">';
+            var selectEl = div.querySelector('select');
+            var inputEl = div.querySelector('input');
+            if (type) selectEl.value = type;
+            if (value) inputEl.value = value;
+            inputEl.addEventListener('input', normalizeSANRows);
             container.appendChild(div);
             sanCounter++;
+        }
+
+        function clearSanRows() {
+            var container = document.getElementById('sans');
+            var rows = container.querySelectorAll('.san-row:not(.san-row-locked)');
+            for (var i = 0; i < rows.length; i++) {
+                container.removeChild(rows[i]);
+            }
+        }
+
+        function normalizeSANRows() {
+            var container = document.getElementById('sans');
+            var rows = container.querySelectorAll('.san-row:not(.san-row-locked)');
+            var lastFilled = -1;
+            for (var i = 0; i < rows.length; i++) {
+                if (rows[i].querySelector('input').value.trim()) {
+                    lastFilled = i;
+                }
+            }
+            var target = lastFilled + 2;
+            while (rows.length > target) {
+                container.removeChild(rows[rows.length - 1]);
+                rows = container.querySelectorAll('.san-row:not(.san-row-locked)');
+            }
+            if (rows.length < target) {
+                addSanRow();
+            }
+        }
+
+        normalizeSANRows();
+
+        function syncCNToSAN() {
+            var cnSanInput = document.getElementById('san_value_0');
+            if (cnSanInput) {
+                cnSanInput.value = document.getElementById('cn').value;
+            }
+        }
+
+        document.getElementById('cn').addEventListener('input', syncCNToSAN);
+        syncCNToSAN();
+
+        var TIMEZONE_COUNTRY = {
+            'America/New_York': 'US', 'America/Chicago': 'US', 'America/Denver': 'US',
+            'America/Los_Angeles': 'US', 'America/Phoenix': 'US', 'America/Anchorage': 'US',
+            'America/Juneau': 'US', 'America/Sitka': 'US', 'America/Metlakatla': 'US',
+            'America/Adak': 'US', 'America/Nome': 'US', 'America/Boise': 'US',
+            'America/Detroit': 'US', 'America/Indianapolis': 'US', 'America/Menominee': 'US',
+            'Pacific/Honolulu': 'US',
+            'America/Toronto': 'CA', 'America/Vancouver': 'CA', 'America/Montreal': 'CA',
+            'America/Edmonton': 'CA', 'America/Winnipeg': 'CA', 'America/Regina': 'CA',
+            'America/Swift_Current': 'CA', 'America/Halifax': 'CA', 'America/St_Johns': 'CA',
+            'America/Yellowknife': 'CA', 'America/Whitehorse': 'CA', 'America/Iqaluit': 'CA',
+            'America/Moncton': 'CA', 'America/Thunder_Bay': 'CA', 'America/Creston': 'CA',
+            'America/Blanc-Sablon': 'CA', 'America/Atikokan': 'CA',
+            'America/Mexico_City': 'MX', 'America/Monterrey': 'MX', 'America/Tijuana': 'MX',
+            'America/Cancun': 'MX', 'America/Hermosillo': 'MX', 'America/Chihuahua': 'MX',
+            'America/Mazatlan': 'MX', 'America/Ojinaga': 'MX', 'America/Bahia_Banderas': 'MX',
+            'America/Guatemala': 'GT', 'America/Costa_Rica': 'CR', 'America/Panama': 'PA',
+            'America/Bogota': 'CO', 'America/Lima': 'PE', 'America/Caracas': 'VE',
+            'America/Santiago': 'CL', 'America/Asuncion': 'PY', 'America/La_Paz': 'BO',
+            'America/Sao_Paulo': 'BR', 'America/Rio_Branco': 'BR', 'America/Manaus': 'BR',
+            'America/Recife': 'BR', 'America/Bahia': 'BR', 'America/Fortaleza': 'BR',
+            'America/Belem': 'BR', 'America/Cuiaba': 'BR', 'America/Campo_Grande': 'BR',
+            'America/Porto_Velho': 'BR', 'America/Buenos_Aires': 'AR',
+            'America/Argentina/San_Juan': 'AR', 'America/Argentina/Ushuaia': 'AR',
+            'America/Argentina/Cordoba': 'AR', 'America/Montevideo': 'UY',
+            'America/Guayaquil': 'EC', 'America/Havana': 'CU', 'America/Jamaica': 'JM',
+            'America/Santo_Domingo': 'DO', 'America/Port-au-Prince': 'HT',
+            'America/El_Salvador': 'SV', 'America/Managua': 'NI', 'America/Tegucigalpa': 'HN',
+            'America/Belize': 'BZ', 'America/Guyana': 'GY', 'America/Paramaribo': 'SR',
+            'America/Port_of_Spain': 'TT', 'America/Barbados': 'BB', 'America/Nassau': 'BS',
+            'America/Grand_Turk': 'TC', 'America/Miquelon': 'PM', 'America/Nuuk': 'GL',
+            'America/Godthab': 'GL', 'America/Thule': 'GL', 'America/Puerto_Rico': 'PR',
+            'America/Curacao': 'CW', 'America/Aruba': 'AW', 'America/Martinique': 'MQ',
+            'America/Guadeloupe': 'GP', 'America/Cayman': 'KY',
+            'Europe/London': 'GB', 'Europe/Dublin': 'IE', 'Europe/Paris': 'FR',
+            'Europe/Berlin': 'DE', 'Europe/Madrid': 'ES', 'Europe/Lisbon': 'PT',
+            'Europe/Rome': 'IT', 'Europe/Amsterdam': 'NL', 'Europe/Brussels': 'BE',
+            'Europe/Vienna': 'AT', 'Europe/Zurich': 'CH', 'Europe/Copenhagen': 'DK',
+            'Europe/Stockholm': 'SE', 'Europe/Oslo': 'NO', 'Europe/Helsinki': 'FI',
+            'Europe/Warsaw': 'PL', 'Europe/Prague': 'CZ', 'Europe/Budapest': 'HU',
+            'Europe/Athens': 'GR', 'Europe/Bucharest': 'RO', 'Europe/Sofia': 'BG',
+            'Europe/Belgrade': 'RS', 'Europe/Zagreb': 'HR', 'Europe/Ljubljana': 'SI',
+            'Europe/Bratislava': 'SK', 'Europe/Sarajevo': 'BA', 'Europe/Skopje': 'MK',
+            'Europe/Tirane': 'AL', 'Europe/Chisinau': 'MD', 'Europe/Minsk': 'BY',
+            'Europe/Kyiv': 'UA', 'Europe/Kiev': 'UA', 'Europe/Uzhgorod': 'UA',
+            'Europe/Zaporozhye': 'UA', 'Europe/Moscow': 'RU', 'Europe/Istanbul': 'TR',
+            'Europe/Reykjavik': 'IS', 'Europe/Luxembourg': 'LU', 'Europe/Monaco': 'MC',
+            'Europe/Malta': 'MT', 'Europe/Nicosia': 'CY', 'Europe/Famagusta': 'CY',
+            'Europe/Riga': 'LV', 'Europe/Tallinn': 'EE', 'Europe/Vilnius': 'LT',
+            'Europe/Gibraltar': 'GI', 'Europe/Andorra': 'AD', 'Europe/San_Marino': 'SM',
+            'Europe/Vatican': 'VA', 'Europe/Busingen': 'DE', 'Europe/Belfast': 'GB',
+            'Europe/Guernsey': 'GG', 'Europe/Jersey': 'JE', 'Europe/Isle_of_Man': 'IM',
+            'Asia/Tokyo': 'JP', 'Asia/Seoul': 'KR', 'Asia/Shanghai': 'CN',
+            'Asia/Hong_Kong': 'HK', 'Asia/Macau': 'MO', 'Asia/Taipei': 'TW',
+            'Asia/Singapore': 'SG', 'Asia/Kuala_Lumpur': 'MY', 'Asia/Bangkok': 'TH',
+            'Asia/Jakarta': 'ID', 'Asia/Ho_Chi_Minh': 'VN', 'Asia/Manila': 'PH',
+            'Asia/Kolkata': 'IN', 'Asia/Karachi': 'PK', 'Asia/Dhaka': 'BD',
+            'Asia/Kathmandu': 'NP', 'Asia/Colombo': 'LK', 'Asia/Yangon': 'MM',
+            'Asia/Tehran': 'IR', 'Asia/Baghdad': 'IQ', 'Asia/Riyadh': 'SA',
+            'Asia/Dubai': 'AE', 'Asia/Beirut': 'LB', 'Asia/Jerusalem': 'IL',
+            'Asia/Amman': 'JO', 'Asia/Damascus': 'SY', 'Asia/Kuwait': 'KW',
+            'Asia/Qatar': 'QA', 'Asia/Bahrain': 'BH', 'Asia/Muscat': 'OM',
+            'Asia/Aden': 'YE', 'Asia/Baku': 'AZ', 'Asia/Tbilisi': 'GE',
+            'Asia/Yerevan': 'AM', 'Asia/Almaty': 'KZ', 'Asia/Ulaanbaatar': 'MN',
+            'Asia/Kabul': 'AF', 'Asia/Tashkent': 'UZ', 'Asia/Bishkek': 'KG',
+            'Asia/Ashgabat': 'TM', 'Asia/Dushanbe': 'TJ', 'Asia/Novosibirsk': 'RU',
+            'Asia/Vladivostok': 'RU', 'Asia/Yakutsk': 'RU', 'Asia/Krasnoyarsk': 'RU',
+            'Asia/Yekaterinburg': 'RU', 'Asia/Samara': 'RU', 'Asia/Kamchatka': 'RU',
+            'Asia/Magadan': 'RU', 'Asia/Pyongyang': 'KP', 'Asia/Srednekolymsk': 'RU',
+            'Asia/Chita': 'RU', 'Asia/Omsk': 'RU', 'Asia/Anadyr': 'RU', 'Asia/Tomsk': 'RU',
+            'Asia/Novokuznetsk': 'RU', 'Asia/Tehran': 'IR', 'Asia/Phnom_Penh': 'KH',
+            'Asia/Vientiane': 'LA', 'Asia/Urumqi': 'CN', 'Asia/Harbin': 'CN',
+            'Africa/Cairo': 'EG', 'Africa/Casablanca': 'MA', 'Africa/Algiers': 'DZ',
+            'Africa/Tunis': 'TN', 'Africa/Tripoli': 'LY', 'Africa/Johannesburg': 'ZA',
+            'Africa/Lagos': 'NG', 'Africa/Nairobi': 'KE', 'Africa/Addis_Ababa': 'ET',
+            'Africa/Accra': 'GH', 'Africa/Dakar': 'SN', 'Africa/Abidjan': 'CI',
+            'Africa/Kinshasa': 'CD', 'Africa/Luanda': 'AO', 'Africa/Maputo': 'MZ',
+            'Africa/Lusaka': 'ZM', 'Africa/Harare': 'ZW', 'Africa/Gaborone': 'BW',
+            'Africa/Windhoek': 'NA', 'Africa/Kampala': 'UG', 'Africa/Dar_es_Salaam': 'TZ',
+            'Africa/Khartoum': 'SD', 'Africa/Libreville': 'GA', 'Africa/Brazzaville': 'CG',
+            'Africa/Douala': 'CM', 'Africa/Bamako': 'ML', 'Africa/Ouagadougou': 'BF',
+            'Africa/Niamey': 'NE', 'Africa/Nouakchott': 'MR', 'Africa/El_Aaiun': 'EH',
+            'Africa/Monrovia': 'LR', 'Africa/Banjul': 'GM', 'Africa/Conakry': 'GN',
+            'Africa/Freetown': 'SL', 'Africa/Lome': 'TG', 'Africa/Bissau': 'GW',
+            'Australia/Sydney': 'AU', 'Australia/Melbourne': 'AU',
+            'Australia/Brisbane': 'AU', 'Australia/Perth': 'AU',
+            'Australia/Adelaide': 'AU', 'Australia/Darwin': 'AU',
+            'Australia/Hobart': 'AU', 'Australia/Canberra': 'AU',
+            'Australia/Lord_Howe': 'AU', 'Australia/Eucla': 'AU', 'Australia/Lindeman': 'AU',
+            'Pacific/Auckland': 'NZ', 'Pacific/Chatham': 'NZ',
+            'Pacific/Fiji': 'FJ', 'Pacific/Port_Moresby': 'PG', 'Pacific/Guam': 'GU',
+            'Pacific/Tahiti': 'PF', 'Pacific/Apia': 'WS', 'Pacific/Tongatapu': 'TO',
+            'Pacific/Noumea': 'NC', 'Pacific/Efate': 'VU', 'Pacific/Guadalcanal': 'SB',
+            'Pacific/Pago_Pago': 'AS', 'Pacific/Chuuk': 'FM', 'Pacific/Kwajalein': 'MH',
+            'Pacific/Pohnpei': 'FM', 'Pacific/Majuro': 'MH', 'Pacific/Nauru': 'NR',
+            'Pacific/Tarawa': 'KI', 'Pacific/Enderbury': 'KI', 'Pacific/Funafuti': 'TV'
+        };
+
+        var TZ_CITY_STATE = {
+            'New_York': 'New York', 'Chicago': 'Illinois', 'Denver': 'Colorado',
+            'Los_Angeles': 'California', 'Phoenix': 'Arizona', 'Anchorage': 'Alaska',
+            'Juneau': 'Alaska', 'Sitka': 'Alaska', 'Metlakatla': 'Alaska',
+            'Nome': 'Alaska', 'Adak': 'Alaska', 'Boise': 'Idaho',
+            'Detroit': 'Michigan', 'Indianapolis': 'Indiana', 'Honolulu': 'Hawaii',
+            'Toronto': 'Ontario', 'Vancouver': 'British Columbia', 'Montreal': 'Quebec',
+            'Edmonton': 'Alberta', 'Winnipeg': 'Manitoba', 'Regina': 'Saskatchewan',
+            'Swift_Current': 'Saskatchewan', 'Halifax': 'Nova Scotia',
+            'St_Johns': 'Newfoundland and Labrador', 'Yellowknife': 'Northwest Territories',
+            'Whitehorse': 'Yukon', 'Iqaluit': 'Nunavut', 'Moncton': 'New Brunswick',
+            'Thunder_Bay': 'Ontario'
+        };
+
+        var TZ_NON_CITY = { 'UTC': 1, 'GMT': 1, 'UCT': 1, 'Unknown': 1 };
+
+        function inferLocale() {
+            var tz = '';
+            try {
+                tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+            } catch (e) {}
+            var country = TIMEZONE_COUNTRY[tz] || localeCountry();
+            var city = '';
+            var state = '';
+            var parts = tz.split('/');
+            if (parts.length >= 2) {
+                var cityKey = parts[parts.length - 1];
+                if (!TZ_NON_CITY[cityKey]) {
+                    city = cityKey.replace(/_/g, ' ');
+                    state = TZ_CITY_STATE[cityKey] || '';
+                }
+            }
+            return { city: city, state: state, country: country };
+        }
+
+        function localeCountry() {
+            var locales = navigator.languages && navigator.languages.length
+                ? navigator.languages
+                : [navigator.language || navigator.userLanguage || ''];
+            for (var i = 0; i < locales.length; i++) {
+                var locale = String(locales[i] || '').split('-');
+                if (locale.length > 1 && /^[A-Za-z]{2}$/.test(locale[1])) {
+                    return locale[1].toUpperCase();
+                }
+            }
+            return '';
+        }
+
+        var STATE_KEY = 'csr_last_used';
+        var stateLoaded = false;
+        var gmPrefilled = false;
+        var resultsPlaceholderHTML = document.getElementById('results').innerHTML;
+
+        function loadSavedState() {
+            try {
+                var raw = localStorage.getItem(STATE_KEY);
+                if (raw) return JSON.parse(raw);
+            } catch (e) {}
+            return null;
+        }
+
+        function selectedKey() {
+            var radios = document.getElementsByName('keysel');
+            for (var i = 0; i < radios.length; i++) {
+                if (radios[i].checked) return radios[i].value;
+            }
+            return 'RSA-4096';
+        }
+
+        function saveState() {
+            var sans = [];
+            var container = document.getElementById('sans');
+            var rows = container.querySelectorAll('.san-row:not(.san-row-locked)');
+            for (var i = 0; i < rows.length; i++) {
+                var value = rows[i].querySelector('input').value.trim();
+                if (!value) continue;
+                sans.push({ type: rows[i].querySelector('select').value, value: value });
+            }
+            var state = {
+                cn: document.getElementById('cn').value,
+                o: document.getElementById('o').value,
+                ou: document.getElementById('ou').value,
+                l: document.getElementById('l').value,
+                st: document.getElementById('st').value,
+                c: document.getElementById('c').value,
+                key: selectedKey(),
+                sans: sans
+            };
+            try {
+                localStorage.setItem(STATE_KEY, JSON.stringify(state));
+            } catch (e) {}
+        }
+
+        function applyState(state) {
+            if (!state) return;
+            if (typeof state.cn === 'string') document.getElementById('cn').value = state.cn;
+            if (typeof state.o === 'string') document.getElementById('o').value = state.o;
+            if (typeof state.ou === 'string') document.getElementById('ou').value = state.ou;
+            if (typeof state.l === 'string') document.getElementById('l').value = state.l;
+            if (typeof state.st === 'string') document.getElementById('st').value = state.st;
+            if (typeof state.c === 'string') document.getElementById('c').value = state.c;
+            if (typeof state.key === 'string') {
+                var radios = document.getElementsByName('keysel');
+                for (var i = 0; i < radios.length; i++) {
+                    radios[i].checked = radios[i].value === state.key;
+                }
+            }
+            if (Array.isArray(state.sans)) {
+                clearSanRows();
+                for (var i = 0; i < state.sans.length; i++) {
+                    if (state.sans[i] && state.sans[i].value) {
+                        addSanRow(state.sans[i].type, state.sans[i].value);
+                    }
+                }
+            }
+            normalizeSANRows();
+            syncCNToSAN();
+        }
+
+        function applyDefaults() {
+            var loc = inferLocale();
+            if (loc.country) document.getElementById('c').value = loc.country;
+            if (loc.city) document.getElementById('l').value = loc.city;
+            if (loc.state) document.getElementById('st').value = loc.state;
+        }
+
+        function resetForm() {
+            try { localStorage.removeItem(STATE_KEY); } catch (e) {}
+            stateLoaded = false;
+            document.getElementById('cn').value = '';
+            document.getElementById('o').value = '';
+            document.getElementById('ou').value = '';
+            document.getElementById('l').value = '';
+            document.getElementById('st').value = '';
+            document.getElementById('c').value = 'US';
+            var radios = document.getElementsByName('keysel');
+            for (var i = 0; i < radios.length; i++) {
+                radios[i].checked = radios[i].value === 'RSA-4096';
+            }
+            clearSanRows();
+            normalizeSANRows();
+            syncCNToSAN();
+            if (gmPrefilled) {
+                applyGmPrefill();
+            } else {
+                applyDefaults();
+            }
+            latestKeyPem = '';
+            latestCsrPem = '';
+            latestConfig = '';
+            latestCommands = '';
+            ['btn-copy-key', 'btn-copy-csr', 'btn-key', 'btn-csr', 'btn-config'].forEach(function(id) {
+                document.getElementById(id).disabled = true;
+            });
+            document.getElementById('results').innerHTML = resultsPlaceholderHTML;
+            setStatus('Ready');
+        }
+
+        document.getElementById('btn-reset').addEventListener('click', resetForm);
+
+        var saved = loadSavedState();
+        var hasSaved = saved && typeof saved === 'object' &&
+            (saved.cn || saved.o || saved.ou || saved.l || saved.st || saved.c ||
+             (saved.sans && saved.sans.length));
+        if (hasSaved) {
+            applyState(saved);
+            stateLoaded = true;
+        } else {
+            applyDefaults();
+        }
+
+        var csrFormEl = document.getElementById('csr-form');
+        ['input', 'change'].forEach(function(evt) {
+            csrFormEl.addEventListener(evt, saveState);
         });
+
+        function isGmIp(ip) {
+            if (typeof ip !== 'string') return false;
+            ip = ip.trim();
+            if (ip.indexOf(':') >= 0) return isGmIpv6(ip);
+            var octets = ip.split('.');
+            return octets.length === 4 && octets[0] === '198' && octets[1] === '208';
+        }
+
+        function isGmIpv6(addr) {
+            var bytes;
+            try {
+                bytes = ipv6ToBytes(addr);
+            } catch (e) {
+                return false;
+            }
+            return bytes[0] === 0x2a && bytes[1] === 0x02 && bytes[2] === 0xc2 &&
+                (bytes[3] & 0xF8) === 0x40;
+        }
+
+        function applyGmPrefill() {
+            if (stateLoaded) return;
+            gmPrefilled = true;
+            document.getElementById('o').value = 'General Motors LLC';
+            document.getElementById('ou').value = 'Digital Product Engineering';
+            document.getElementById('l').value = 'Warren';
+            document.getElementById('st').value = 'Michigan';
+            document.getElementById('c').value = 'US';
+        }
+
+        fetch('https://dmoruzzi.com/api/0.0.0/ip', {
+                headers: { 'Accept': 'application/json' }
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data && typeof data.ip === 'string' && isGmIp(data.ip)) {
+                    applyGmPrefill();
+                }
+            })
+            .catch(function() {});
 
         document.getElementById('csr-form').addEventListener('submit', async function(e) {
             e.preventDefault();
             var resultsDiv = document.getElementById('results');
-            resultsDiv.innerHTML = '<div class="error">Generating key and CSR...</div>';
+            setStatus('Generating...', 'busy');
+            resultsDiv.innerHTML = '<div class="busy">Generating key and CSR...</div>';
+            ['btn-key', 'btn-csr', 'btn-config'].forEach(function(id) {
+                document.getElementById(id).disabled = true;
+            });
+            saveState();
 
             var cn = document.getElementById('cn').value;
             var o = document.getElementById('o').value;
@@ -33,33 +466,31 @@
             var st = document.getElementById('st').value;
             var c = document.getElementById('c').value.toUpperCase();
 
-            var keyType = 'RSA';
-            var keyTypeRadios = document.getElementsByName('keytype');
-            for (var i = 0; i < keyTypeRadios.length; i++) {
-                if (keyTypeRadios[i].checked) {
-                    keyType = keyTypeRadios[i].value;
+            var keySel = 'RSA-4096';
+            var keySelRadios = document.getElementsByName('keysel');
+            for (var i = 0; i < keySelRadios.length; i++) {
+                if (keySelRadios[i].checked) {
+                    keySel = keySelRadios[i].value;
                     break;
                 }
             }
 
-            var keysize = '4096';
-            var keysizeRadios = document.getElementsByName('keysize');
-            for (var i = 0; i < keysizeRadios.length; i++) {
-                if (keysizeRadios[i].checked) {
-                    keysize = keysizeRadios[i].value;
-                    break;
-                }
-            }
-
-            var isECDSA = keyType === 'ECDSA';
-            var curve, hashAlg, sigAlg, oidAlg;
+            var isECDSA = keySel.indexOf('ECDSA') === 0;
+            var keyType = isECDSA ? 'ECDSA' : 'RSA';
+            var curve, keysize, hashAlg, sigAlg, oidAlg;
             if (isECDSA) {
-                curve = keysize === 'P-384' ? 'P-384' : 'P-256';
-                hashAlg = keysize === 'P-384' ? 'SHA-384' : 'SHA-256';
+                keysize = keySel;
+                var ecParams = {
+                    'ECDSA-P-256': { curve: 'P-256', hash: 'SHA-256', oid: '1.2.840.10045.4.3.2' },
+                    'ECDSA-P-384': { curve: 'P-384', hash: 'SHA-384', oid: '1.2.840.10045.4.3.3' },
+                    'ECDSA-P-521': { curve: 'P-521', hash: 'SHA-512', oid: '1.2.840.10045.4.3.4' }
+                }[keySel];
+                curve = ecParams.curve;
+                hashAlg = ecParams.hash;
+                oidAlg = ecParams.oid;
                 sigAlg = { name: 'ECDSA', hash: hashAlg };
-                oidAlg = keysize === 'P-384' ? '1.2.840.10045.4.3.3' : '1.2.840.10045.4.3.2';
             } else {
-                keysize = parseInt(keysize, 10);
+                keysize = parseInt(keySel.split('-')[1], 10);
                 sigAlg = { name: 'RSASSA-PKCS1-v1_5' };
                 oidAlg = '1.2.840.113549.1.1.11';
             }
@@ -69,7 +500,7 @@
             var emailSans = [];
             var uriSans = [];
 
-            for (var i = 0; i < sanCounter; i++) {
+            for (var i = 1; i < sanCounter; i++) {
                  var typeEl = document.getElementById('san_type_' + i);
                  var valEl = document.getElementById('san_value_' + i);
                  if (!typeEl || !valEl) continue;
@@ -82,13 +513,14 @@
                  else if (type === 'URI') uriSans.push(value);
              }
 
-            if (cn && dnsSans.indexOf(cn) === -1) {
+            if (cn) {
                 dnsSans.unshift(cn);
             }
 
              try {
                 validateInputs(cn, c, dnsSans, ipSans, emailSans, uriSans, keysize);
             } catch (err) {
+                setStatus('Error', 'error');
                 resultsDiv.innerHTML = '<div class="error"><pre>' + escapeHtml(err.message) + '</pre></div>';
                 return;
             }
@@ -126,7 +558,9 @@
 
                 var opensslCmd;
                 if (isECDSA) {
-                    opensslCmd = 'openssl req -new -key private.key -out request.csr -config openssl.cnf\n\n' +
+                    var ecCurve = curve === 'P-384' ? 'secp384r1' : (curve === 'P-521' ? 'secp521r1' : 'prime256v1');
+                    opensslCmd = 'openssl ecparam -name ' + ecCurve + ' -genkey -noout -out private.key\n\n' +
+                        'openssl req -new -key private.key -out request.csr -config openssl.cnf\n\n' +
                         'openssl req -text -noout -verify -in request.csr';
                 } else {
                     opensslCmd = 'openssl genrsa -out private.key ' + keysize + '\n\n' +
@@ -136,31 +570,41 @@
 
                 resultsDiv.innerHTML =
                     '<h2>Results</h2>' +
-                    '<h3>Private Key</h3>' +
-                    '<pre><code>' + escapeHtml(keyPem) + '</code></pre>' +
-                    '<h3>CSR</h3>' +
-                    '<pre><code>' + escapeHtml(csrPem) + '</code></pre>' +
-                    '<h3>Generated OpenSSL Configuration</h3>' +
+                    '<div class="result-box">' +
+                    '<div class="box-header"><h3>Generated OpenSSL Configuration</h3>' +
+                    '<button type="button" class="box-copy" data-copy="config">Copy</button></div>' +
                     '<pre><code>' + escapeHtml(config) + '</code></pre>' +
-                    '<h3>OpenSSL Commands</h3>' +
-                    '<pre><code>' + opensslCmd + '</code></pre>' +
-                    '<h3>Downloads</h3>' +
-                    '<div class="downloads">' +
-                    '<button class="btn" id="btn-key">Download Key</button>' +
-                    '<button class="btn" id="btn-csr">Download CSR</button>' +
-                    '<button class="btn" id="btn-config">Download Config</button>' +
+                    '</div>' +
+                    '<div class="result-box">' +
+                    '<div class="box-header"><h3>OpenSSL Commands</h3>' +
+                    '<button type="button" class="box-copy" data-copy="commands">Copy</button></div>' +
+                    '<pre><code>' + escapeHtml(opensslCmd) + '</code></pre>' +
+                    '</div>' +
+                    '<div class="key-csr-grid">' +
+                    '<div class="result-box">' +
+                    '<div class="box-header"><h3>Private Key</h3>' +
+                    '<button type="button" class="box-copy" data-copy="key">Copy</button></div>' +
+                    '<pre><code>' + escapeHtml(keyPem) + '</code></pre>' +
+                    '</div>' +
+                    '<div class="result-box">' +
+                    '<div class="box-header"><h3>CSR</h3>' +
+                    '<button type="button" class="box-copy" data-copy="csr">Copy</button></div>' +
+                    '<pre><code>' + escapeHtml(csrPem) + '</code></pre>' +
+                    '</div>' +
                     '</div>';
 
-                document.getElementById('btn-key').addEventListener('click', function() {
-                    downloadBlob(keyPem, 'private.key', 'application/octet-stream');
-                });
-                document.getElementById('btn-csr').addEventListener('click', function() {
-                    downloadBlob(csrPem, 'request.csr', 'application/octet-stream');
-                });
-                document.getElementById('btn-config').addEventListener('click', function() {
-                    downloadBlob(config, 'openssl.cnf', 'text/plain');
-                });
+                latestKeyPem = keyPem;
+                latestCsrPem = csrPem;
+                latestConfig = config;
+                latestCommands = opensslCmd;
+                document.getElementById('btn-copy-key').disabled = false;
+                document.getElementById('btn-copy-csr').disabled = false;
+                document.getElementById('btn-key').disabled = false;
+                document.getElementById('btn-csr').disabled = false;
+                document.getElementById('btn-config').disabled = false;
+                setStatus('Ready');
             } catch (err) {
+                setStatus('Error', 'error');
                 resultsDiv.innerHTML = '<div class="error"><pre>' + escapeHtml(err.message) + '</pre></div>';
             }
         });
@@ -200,7 +644,7 @@
             if (typeof keysize === 'number') {
                 if (![2048, 3072, 4096].includes(keysize)) throw new Error('Invalid RSA key size');
             } else if (typeof keysize === 'string') {
-                if (keysize !== 'P-256' && keysize !== 'P-384') throw new Error('Invalid ECDSA curve');
+                if (keysize !== 'ECDSA-P-256' && keysize !== 'ECDSA-P-384' && keysize !== 'ECDSA-P-521') throw new Error('Invalid ECDSA curve');
             }
         }
 
@@ -213,7 +657,7 @@
         }
 
         function encodeECDSASignature(rawSig, curve) {
-            var halfLength = curve === 'P-384' ? 48 : 32;
+            var halfLength = curve === 'P-384' ? 48 : (curve === 'P-521' ? 66 : 32);
             var rBytes = rawSig.slice(0, halfLength);
             var sBytes = rawSig.slice(halfLength);
             var rInt = encodeIntegerBytes(rBytes);
@@ -249,8 +693,7 @@
                 var extensionsSeq = encodeSequence([sanExtension]);
                 var attrValues = encodeSet([extensionsSeq]);
                 var attribute = encodeSequence([extensionRequestOID, attrValues]);
-                var attributes = encodeSet([attribute]);
-                tbsParts.push(encodeContextTag(0, attributes, true));
+                tbsParts.push(encodeContextTag(0, attribute, true));
             }
 
             return encodeSequence(tbsParts);
@@ -277,7 +720,7 @@
         function buildSANExtension(dnsSans, ipSans, emailSans, uriSans) {
             var sanParts = [];
             for (var i = 0; i < dnsSans.length; i++) {
-                sanParts.push(encodeContextTag(2, encodeIA5String(dnsSans[i]), false));
+                sanParts.push(encodeContextTag(2, stringToBytes(dnsSans[i]), false));
             }
             for (var i = 0; i < ipSans.length; i++) {
                 var ipBytes;
@@ -289,10 +732,10 @@
                 sanParts.push(encodeContextTag(7, ipBytes, false));
             }
             for (var i = 0; i < emailSans.length; i++) {
-                sanParts.push(encodeContextTag(1, encodeIA5String(emailSans[i]), false));
+                sanParts.push(encodeContextTag(1, stringToBytes(emailSans[i]), false));
             }
             for (var i = 0; i < uriSans.length; i++) {
-                sanParts.push(encodeContextTag(6, encodeIA5String(uriSans[i]), false));
+                sanParts.push(encodeContextTag(6, stringToBytes(uriSans[i]), false));
             }
             if (sanParts.length === 0) return null;
             var subjectAltName = encodeSequence(sanParts);
@@ -409,10 +852,6 @@
             return encodeTLV(0x0C, stringToBytes(str));
         }
 
-        function encodeIA5String(str) {
-            return encodeTLV(0x16, stringToBytes(str));
-        }
-
         function encodeBitString(bytes) {
             var data = new Uint8Array(bytes.length + 1);
             data[0] = 0;
@@ -504,6 +943,44 @@ function bytesToBase64(bytes) {
             var div = document.createElement('div');
             div.textContent = text;
             return div.innerHTML;
+        }
+
+        function copyText(text, button) {
+            if (!navigator.clipboard || !navigator.clipboard.writeText) {
+                copyTextFallback(text, button);
+                return;
+            }
+            navigator.clipboard.writeText(text).then(function() {
+                flashCopied(button);
+            }, function() {
+                copyTextFallback(text, button);
+            });
+        }
+
+        function copyTextFallback(text, button) {
+            var textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                flashCopied(button);
+            } catch (err) {
+                alert('Failed to copy to clipboard');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function flashCopied(button) {
+            var original = button.textContent;
+            button.textContent = 'Copied!';
+            button.classList.add('copied');
+            setTimeout(function() {
+                button.textContent = original;
+                button.classList.remove('copied');
+            }, 1500);
         }
 
         function downloadBlob(data, filename, mimeType) {

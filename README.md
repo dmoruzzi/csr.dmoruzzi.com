@@ -15,7 +15,7 @@ A strictly frontend CSR (Certificate Signing Request) generator that runs entire
 2. Choose a key type (RSA or ECDSA)
 3. Fill in the certificate fields (CN, O, OU, L, ST, C)
 4. Optionally add Subject Alternative Names (DNS, IP, Email, URI)
-5. Choose a key size (RSA: 2048/3072/4096, ECDSA: P-256/P-384)
+5. Choose a key size (RSA: 2048/3072/4096, ECDSA: P-256/P-384/P-521)
 6. Click "Generate CSR"
 7. View the results and download the private key, CSR, and OpenSSL config
 
@@ -24,9 +24,13 @@ A strictly frontend CSR (Certificate Signing Request) generator that runs entire
 | Algorithm | Curves/Sizes | Signature Hash |
 |---|---|---|
 | RSA | 2048, 3072, 4096 | SHA-256 |
-| ECDSA | P-256, P-384 | SHA-256, SHA-384 |
+| ECDSA | P-256, P-384, P-521 | SHA-256, SHA-384, SHA-512 |
 
 ## Subject Alternative Names
+
+The Common Name (CN) is always automatically included as a DNS SAN entry,
+as required by the CA/Browser Forum (RFC 2818). Modern browsers ignore the
+CN field and require the hostname to be present in the SAN extension.
 
 | Type | Description |
 |---|---|
@@ -38,7 +42,7 @@ A strictly frontend CSR (Certificate Signing Request) generator that runs entire
 ## File Structure
 
 ```
-csr.dmoruzzi.com_wasm/
+csr.dmoruzzi.com/
 ├── index.html      # Frontend UI
 ├── csr.js          # Web Crypto API logic and ASN.1 DER encoding
 ├── style.css       # Stylesheet
@@ -51,7 +55,7 @@ The Web Crypto API is supported in all modern browsers:
 - Chrome 37+
 - Firefox 34+
 - Edge 12+
-- Safari 11+
+- Safari 11+ (P-521 requires Safari 16+)
 
 ## Security
 

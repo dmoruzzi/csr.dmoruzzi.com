@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://dmoruzzi.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Referrer-Policy" content="no-referrer">
     <meta http-equiv="X-Content-Type-Options" content="nosniff">
@@ -10,57 +10,103 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <header class="topbar">
+        <span class="topbar-title">CSR Generator</span>
+        <div class="topbar-right">
+            <button type="button" id="btn-theme" class="theme-toggle">Dark Mode</button>
+            <span class="topbar-status">Status: <span id="status">Ready</span></span>
+        </div>
+    </header>
+
     <div class="container">
-        <h1>CSR Generator</h1>
-        <form id="csr-form">
-            <label>Hostname</label>
-            <input type="text" id="cn" name="cn" required>
+        <aside class="panel form-panel">
+            <form id="csr-form" autocomplete="off">
+                <div class="section-label">Subject</div>
 
-            <label>Organization</label>
-            <input type="text" id="o" name="o" value="">
+                <div class="field">
+                    <label for="cn">Hostname (CN)</label>
+                    <input type="text" id="cn" name="cn" required spellcheck="false">
+                </div>
 
-            <label>Organizational Unit</label>
-            <input type="text" id="ou" name="ou" value="">
+                <div class="field-row">
+                    <div class="field">
+                        <label for="o">Organization</label>
+                        <input type="text" id="o" name="o" spellcheck="false">
+                    </div>
+                    <div class="field">
+                        <label for="ou">Organizational Unit</label>
+                        <input type="text" id="ou" name="ou" spellcheck="false">
+                    </div>
+                </div>
 
-            <label>City</label>
-            <input type="text" id="l" name="l" value="">
+                <div class="field-row field-row-3">
+                    <div class="field">
+                        <label for="l">City</label>
+                        <input type="text" id="l" name="l" spellcheck="false">
+                    </div>
+                    <div class="field">
+                        <label for="st">State</label>
+                        <input type="text" id="st" name="st" spellcheck="false">
+                    </div>
+                    <div class="field">
+                        <label for="c">Country</label>
+                        <input type="text" id="c" name="c" maxlength="2" value="US" spellcheck="false">
+                    </div>
+                </div>
 
-            <label>State</label>
-            <input type="text" id="st" name="st" value="">
+                <div class="section-label">Subject Alternative Names</div>
+                <div id="sans">
+                    <div class="san-row san-row-locked" title="Common Name - auto-synced with Hostname">
+                        <select id="san_type_0" name="san_type" disabled>
+                            <option value="DNS" selected>DNS</option>
+                            <option value="IP">IP</option>
+                            <option value="Email">Email</option>
+                            <option value="URI">URI</option>
+                        </select>
+                        <input type="text" id="san_value_0" name="san_value" placeholder="Common Name" readonly>
+                    </div>
+                </div>
+                <button type="button" id="btn-add-san" class="add-san-btn">+ Add SAN</button>
 
-            <label>Country (2 chars)</label>
-            <input type="text" id="c" name="c" maxlength="2" value="US">
+                <div class="section-label">Key Selection</div>
+                <div class="keysel">
+                    <label class="key-pill"><input type="radio" name="keysel" value="RSA-2048"><span>RSA-2048</span></label>
+                    <label class="key-pill"><input type="radio" name="keysel" value="RSA-3072"><span>RSA-3072</span></label>
+                    <label class="key-pill"><input type="radio" name="keysel" value="RSA-4096" checked><span>RSA-4096</span></label>
+                    <label class="key-pill"><input type="radio" name="keysel" value="ECDSA-P-256"><span>ECDSA-P-256</span></label>
+                    <label class="key-pill"><input type="radio" name="keysel" value="ECDSA-P-384"><span>ECDSA-P-384</span></label>
+                    <label class="key-pill"><input type="radio" name="keysel" value="ECDSA-P-521"><span>ECDSA-P-521</span></label>
+                </div>
 
-            <h2>Subject Alternative Names</h2>
-            <div id="sans">
-                <div class="san-row">
-                    <select id="san_type_0" name="san_type">
-                        <option value="DNS">DNS</option>
-                        <option value="IP">IP (v4/v6)</option>
-                        <option value="Email">Email</option>
-                        <option value="URI">URI</option>
-                    </select>
-                    <input type="text" id="san_value_0" name="san_value" placeholder="Value">
+                <div class="controls">
+                    <div class="action-buttons">
+                        <button type="submit" class="btn-primary">Generate CSR</button>
+                        <button type="button" id="btn-copy-key" class="btn-copy" disabled>Copy Key</button>
+                        <button type="button" id="btn-copy-csr" class="btn-copy" disabled>Copy CSR</button>
+                        <button type="button" id="btn-reset" class="btn-reset">Reset</button>
+                    </div>
+                    <div class="downloads">
+                        <span class="downloads-label">Download:</span>
+                        <button type="button" class="btn" id="btn-key" disabled>Key</button>
+                        <button type="button" class="btn" id="btn-csr" disabled>CSR</button>
+                        <button type="button" class="btn" id="btn-config" disabled>Config</button>
+                    </div>
+                </div>
+            </form>
+        </aside>
+
+        <main class="panel results-panel">
+            <div id="results">
+                <div class="placeholder">
+                    <svg class="placeholder-icon" viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 2l8 3v6c0 5-3.5 8.6-8 10-4.5-1.4-8-5-8-10V5l8-3z"></path>
+                    </svg>
+                    <p class="placeholder-title">Ready to generate a CSR</p>
+                    <p class="placeholder-text">Fill in the certificate details and press Generate CSR.</p>
                 </div>
             </div>
-            <button type="button" id="add-san">+ Add SAN</button>
-
-            <h2>Key Type</h2>
-            <label><input type="radio" name="keytype" value="RSA" checked> RSA</label>
-            <label><input type="radio" name="keytype" value="ECDSA"> ECDSA</label>
-
-            <h2>Key Size</h2>
-            <label><input type="radio" name="keysize" value="2048"> 2048</label>
-            <label><input type="radio" name="keysize" value="3072"> 3072</label>
-            <label><input type="radio" name="keysize" value="4096" checked> 4096</label>
-            <label><input type="radio" name="keysize" value="P-256"> P-256</label>
-            <label><input type="radio" name="keysize" value="P-384"> P-384</label>
-
-            <button type="submit">Generate CSR</button>
-        </form>
-
-        <div id="results"></div>
-</div>
+        </main>
+    </div>
 
     <script src="csr.js"></script>
 </body>
