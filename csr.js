@@ -7,6 +7,7 @@
         var latestKeyPem = '';
         var latestPublicPem = '';
         var latestCsrPem = '';
+        var latestCertPem = '';
         var latestCommands = '';
 
         var statusEl = document.getElementById('status');
@@ -64,6 +65,12 @@
         document.getElementById('btn-csr').addEventListener('click', function() {
             if (latestCsrPem) downloadBlob(latestCsrPem, 'request.csr', 'application/octet-stream');
         });
+        document.getElementById('btn-copy-cert').addEventListener('click', function() {
+            copyText(latestCertPem, this);
+        });
+        document.getElementById('btn-cert').addEventListener('click', function() {
+            if (latestCertPem) downloadBlob(latestCertPem, 'certificate.crt', 'application/x-x509-ca-cert');
+        });
 
         document.getElementById('results').addEventListener('click', function(e) {
             var btn = e.target && e.target.closest ? e.target.closest('.box-copy') : null;
@@ -72,7 +79,8 @@
                 commands: latestCommands,
                 public: latestPublicPem,
                 key: latestKeyPem,
-                csr: latestCsrPem
+                csr: latestCsrPem,
+                cert: latestCertPem
             };
             var text = copyData[btn.getAttribute('data-copy')];
             if (text) copyText(text, btn);
@@ -322,6 +330,7 @@
                 st: document.getElementById('st').value,
                 c: document.getElementById('c').value,
                 key: selectedKey(),
+                certDays: document.getElementById('cert-days').value,
                 sans: sans
             };
             try {
@@ -342,6 +351,9 @@
                 for (var i = 0; i < radios.length; i++) {
                     radios[i].checked = radios[i].value === state.key;
                 }
+            }
+            if (typeof state.certDays === 'string' || typeof state.certDays === 'number') {
+                document.getElementById('cert-days').value = state.certDays;
             }
             if (Array.isArray(state.sans)) {
                 clearSanRows();
@@ -381,6 +393,7 @@
             document.getElementById('l').value = '';
             document.getElementById('st').value = '';
             document.getElementById('c').value = 'US';
+            document.getElementById('cert-days').value = '365';
             var radios = document.getElementsByName('keysel');
             for (var i = 0; i < radios.length; i++) {
                 radios[i].checked = radios[i].value === 'RSA-4096';
@@ -395,9 +408,11 @@
             latestKeyPem = '';
             latestPublicPem = '';
             latestCsrPem = '';
+            latestCertPem = '';
             latestCommands = '';
-            ['btn-copy-public', 'btn-copy-key', 'btn-copy-csr', 'btn-public', 'btn-key', 'btn-csr'].forEach(function(id) {
-                document.getElementById(id).disabled = true;
+            ['btn-copy-public', 'btn-copy-key', 'btn-copy-csr', 'btn-copy-cert', 'btn-public', 'btn-key', 'btn-csr', 'btn-cert'].forEach(function(id) {
+                var el = document.getElementById(id);
+                if (el) el.disabled = true;
             });
             document.getElementById('results').innerHTML = resultsPlaceholderHTML;
             setStatus('Ready');
@@ -475,6 +490,7 @@
             var l = document.getElementById('l').value;
             var st = document.getElementById('st').value;
             var c = document.getElementById('c').value.toUpperCase();
+            var certDays = parseInt(document.getElementById('cert-days').value, 10);
 
             var keySel = 'RSA-4096';
             var keySelRadios = document.getElementsByName('keysel');
@@ -527,7 +543,7 @@
             }
 
              try {
-                validateInputs(cn, c, dnsSans, ipSans, emailSans, uriSans, keysize);
+                validateInputs(cn, c, dnsSans, ipSans, emailSans, uriSans, keysize, certDays);
             } catch (err) {
                 setStatus('Error', 'error');
                 resultsDiv.innerHTML = '<div class="error"><pre>' + escapeHtml(err.message) + '</pre></div>';
@@ -565,6 +581,16 @@
                 var csrBytes = buildCertificationRequest(tbsCertRequest, sigBytes, oidAlg, isECDSA);
                 var csrPem = encodePEM('CERTIFICATE REQUEST', csrBytes);
 
+                var certBytes = await buildSelfSignedCertificate({
+                    cn: cn, o: o, ou: ou, l: l, st: st, c: c,
+                    spkiBytes: spkiBytes,
+                    dnsSans: dnsSans, ipSans: ipSans, emailSans: emailSans, uriSans: uriSans,
+                    sigAlg: sigAlg, oidAlg: oidAlg, isECDSA: isECDSA, curve: curve,
+                    privateKey: keyPair.privateKey,
+                    days: certDays
+                });
+                var certPem = encodePEM('CERTIFICATE', certBytes);
+
                 var allSans = dnsSans.concat(ipSans, emailSans, uriSans);
                 var sanHasComma = allSans.some(function(value) { return value.indexOf(',') >= 0; });
                 var reqCmd;
@@ -581,18 +607,24 @@
                     }
                 }
 
+                var maxCertDays = Math.max(1, Math.ceil((Date.UTC(9999, 11, 31, 23, 59, 59) - Date.now()) / 86400000));
+                var certDaysArg = certDays === -1 ? String(maxCertDays) : String(certDays);
+                var certCmd = 'openssl x509 -req -in request.csr -signkey private.key -out certificate.crt -days ' + certDaysArg + ' -sha256 -copy_extensions copy\n\n' +
+                    'openssl x509 -text -noout -in certificate.crt';
                 var opensslCmd;
                 if (isECDSA) {
                     var ecCurve = curve === 'P-384' ? 'secp384r1' : (curve === 'P-521' ? 'secp521r1' : 'prime256v1');
                     opensslCmd = 'openssl ecparam -name ' + ecCurve + ' -genkey -noout -out private.key\n\n' +
                         'openssl pkey -in private.key -pubout -out public.pem\n\n' +
                         reqCmd + '\n\n' +
-                        'openssl req -text -noout -verify -in request.csr';
+                        'openssl req -text -noout -verify -in request.csr\n\n' +
+                        certCmd;
                 } else {
                     opensslCmd = 'openssl genrsa -out private.key ' + keysize + '\n\n' +
                         'openssl pkey -in private.key -pubout -out public.pem\n\n' +
                         reqCmd + '\n\n' +
-                        'openssl req -text -noout -verify -in request.csr';
+                        'openssl req -text -noout -verify -in request.csr\n\n' +
+                        certCmd;
                 }
 
                 resultsDiv.innerHTML =
@@ -618,18 +650,28 @@
                     '<button type="button" class="box-copy" data-copy="csr">Copy</button></div>' +
                     '<pre><code>' + escapeHtml(csrPem) + '</code></pre>' +
                     '</div>' +
+                    '<div class="result-box">' +
+                    '<div class="box-header"><h3>Certificate (Self-Signed)</h3>' +
+                    '<button type="button" class="box-copy" data-copy="cert">Copy</button></div>' +
+                    '<pre><code>' + escapeHtml(certPem) + '</code></pre>' +
+                    '</div>' +
                     '</div>';
 
                 latestPublicPem = publicPem;
                 latestKeyPem = keyPem;
                 latestCsrPem = csrPem;
+                latestCertPem = certPem;
                 latestCommands = opensslCmd;
                 document.getElementById('btn-copy-public').disabled = false;
                 document.getElementById('btn-copy-key').disabled = false;
                 document.getElementById('btn-copy-csr').disabled = false;
+                var copyCertBtn = document.getElementById('btn-copy-cert');
+                if (copyCertBtn) copyCertBtn.disabled = false;
                 document.getElementById('btn-public').disabled = false;
                 document.getElementById('btn-key').disabled = false;
                 document.getElementById('btn-csr').disabled = false;
+                var dlCertBtn = document.getElementById('btn-cert');
+                if (dlCertBtn) dlCertBtn.disabled = false;
                 setStatus('Ready');
             } catch (err) {
                 setStatus('Error', 'error');
@@ -637,7 +679,7 @@
             }
         });
 
-        function validateInputs(cn, c, dnsSans, ipSans, emailSans, uriSans, keysize) {
+        function validateInputs(cn, c, dnsSans, ipSans, emailSans, uriSans, keysize, certDays) {
             if (!cn || cn.trim() === '') throw new Error('Hostname is required');
             if (cn.length > 64) throw new Error('Common Name must be 64 characters or fewer');
             if (!/^[A-Z]{2}$/.test(c)) throw new Error('Country must be exactly 2 characters');
@@ -673,6 +715,9 @@
                 if (![2048, 3072, 4096].includes(keysize)) throw new Error('Invalid RSA key size');
             } else if (typeof keysize === 'string') {
                 if (keysize !== 'ECDSA-P-256' && keysize !== 'ECDSA-P-384' && keysize !== 'ECDSA-P-521') throw new Error('Invalid ECDSA curve');
+            }
+            if (!Number.isInteger(certDays) || (certDays < 1 && certDays !== -1)) {
+                throw new Error('Certificate validity must be -1 (max) or a positive integer');
             }
         }
 
@@ -772,6 +817,48 @@
                 encodeOID('2.5.29.17'),
                 extnValue
             ]);
+        }
+
+        async function buildSelfSignedCertificate(opts) {
+            var subject = encodeName(opts.cn, opts.o, opts.ou, opts.l, opts.st, opts.c);
+            var now = new Date();
+            var notBefore = new Date(now.getTime() - 5 * 60 * 1000);
+            var maxNotAfter = Date.UTC(9999, 11, 31, 23, 59, 59);
+            var notAfterMs = opts.days === -1 ? maxNotAfter : now.getTime() + opts.days * 24 * 60 * 60 * 1000;
+            if (!isFinite(notAfterMs) || notAfterMs > maxNotAfter) notAfterMs = maxNotAfter;
+            var notAfter = new Date(notAfterMs);
+            var validity = encodeSequence([encodeValidityTime(notBefore), encodeValidityTime(notAfter)]);
+            var serial = crypto.getRandomValues(new Uint8Array(16));
+            serial[0] &= 0x7F;
+            if (serial.every(function(b) { return b === 0; })) serial[0] = 1;
+            var serialInt = encodeIntegerBytes(serial);
+
+            var algoIdParts = [encodeOID(opts.oidAlg)];
+            if (!opts.isECDSA) algoIdParts.push(encodeNull());
+            var algoId = encodeSequence(algoIdParts);
+
+            var extensions = [];
+            var sanExt = buildSANExtension(opts.dnsSans, opts.ipSans, opts.emailSans, opts.uriSans);
+            if (sanExt) extensions.push(sanExt);
+            extensions.push(encodeSequence([encodeOID('2.5.29.19'), encodeOctetString(encodeSequence([encodeBoolean(false)]))]));
+            extensions.push(encodeSequence([encodeOID('2.5.29.15'), encodeOctetString(encodeBitString(new Uint8Array([0x80]), 0))]));
+            extensions.push(encodeSequence([encodeOID('2.5.29.37'), encodeOctetString(encodeSequence([encodeOID('1.3.6.1.5.5.7.3.1'), encodeOID('1.3.6.1.5.5.7.3.2')]))]));
+            var extSeq = encodeSequence(extensions);
+            var tbsParts = [
+                encodeContextTag(0, encodeInteger(2), true),
+                serialInt,
+                algoId,
+                subject,
+                validity,
+                subject,
+                opts.spkiBytes,
+                encodeContextTag(3, extSeq, true)
+            ];
+            var tbs = encodeSequence(tbsParts);
+            var signature = await crypto.subtle.sign(opts.sigAlg, opts.privateKey, tbs);
+            var sigBytes = new Uint8Array(signature);
+            if (opts.isECDSA) sigBytes = encodeECDSASignature(sigBytes, opts.curve);
+            return encodeSequence([tbs, algoId, encodeBitString(sigBytes)]);
         }
 
         function ipv6ToBytes(addr) {
@@ -880,11 +967,31 @@
             return encodeTLV(0x0C, stringToBytes(str));
         }
 
-        function encodeBitString(bytes) {
+        function encodeBitString(bytes, unusedBits) {
             var data = new Uint8Array(bytes.length + 1);
-            data[0] = 0;
+            data[0] = unusedBits || 0;
             data.set(bytes, 1);
             return encodeTLV(0x03, data);
+        }
+
+        function encodeValidityTime(date) {
+            var year = date.getUTCFullYear();
+            return year >= 2050 ? encodeGeneralizedTime(date) : encodeUTCTime(date);
+        }
+
+        function encodeUTCTime(date) {
+            var pad = function(n) { return String(n).padStart(2, '0'); };
+            var yr = date.getUTCFullYear() % 100;
+            var str = pad(yr) + pad(date.getUTCMonth() + 1) + pad(date.getUTCDate()) +
+                pad(date.getUTCHours()) + pad(date.getUTCMinutes()) + pad(date.getUTCSeconds()) + 'Z';
+            return encodeTLV(0x17, stringToBytes(str));
+        }
+
+        function encodeGeneralizedTime(date) {
+            var pad = function(n) { return String(n).padStart(2, '0'); };
+            var str = String(date.getUTCFullYear()) + pad(date.getUTCMonth() + 1) + pad(date.getUTCDate()) +
+                pad(date.getUTCHours()) + pad(date.getUTCMinutes()) + pad(date.getUTCSeconds()) + 'Z';
+            return encodeTLV(0x18, stringToBytes(str));
         }
 
         function encodeContextTag(tagNum, content, constructed) {

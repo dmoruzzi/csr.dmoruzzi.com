@@ -78,12 +78,18 @@
                     <label class="key-pill"><input type="radio" name="keysel" value="ECDSA-P-521"><span>ECDSA-P-521</span></label>
                 </div>
 
+                <div class="field field-cert-days">
+                    <label for="cert-days">Certificate Validity</label>
+                    <input type="number" id="cert-days" name="cert-days" min="-1" value="365">
+                </div>
+
                 <div class="controls">
                     <div class="action-buttons">
                         <button type="submit" class="btn-primary">Generate CSR</button>
                         <button type="button" id="btn-copy-public" class="btn-copy" disabled>Copy Public</button>
                         <button type="button" id="btn-copy-key" class="btn-copy" disabled>Copy Private</button>
                         <button type="button" id="btn-copy-csr" class="btn-copy" disabled>Copy CSR</button>
+                        <button type="button" id="btn-copy-cert" class="btn-copy" disabled>Copy Cert</button>
                         <button type="button" id="btn-reset" class="btn-reset">Reset</button>
                     </div>
                     <div class="downloads">
@@ -91,6 +97,7 @@
                         <button type="button" class="btn" id="btn-public" disabled>Public</button>
                         <button type="button" class="btn" id="btn-key" disabled>Private</button>
                         <button type="button" class="btn" id="btn-csr" disabled>CSR</button>
+                        <button type="button" class="btn" id="btn-cert" disabled>Cert</button>
                     </div>
                 </div>
             </form>
