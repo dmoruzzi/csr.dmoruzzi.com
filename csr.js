@@ -5,8 +5,8 @@
         var sanCounter = 1;
         var MAX_SAN = 20;
         var latestKeyPem = '';
+        var latestPublicPem = '';
         var latestCsrPem = '';
-        var latestConfig = '';
         var latestCommands = '';
 
         var statusEl = document.getElementById('status');
@@ -45,6 +45,9 @@
             if (sanInputs.length) sanInputs[sanInputs.length - 1].focus();
         });
 
+        document.getElementById('btn-copy-public').addEventListener('click', function() {
+            copyText(latestPublicPem, this);
+        });
         document.getElementById('btn-copy-key').addEventListener('click', function() {
             copyText(latestKeyPem, this);
         });
@@ -52,22 +55,22 @@
             copyText(latestCsrPem, this);
         });
 
+        document.getElementById('btn-public').addEventListener('click', function() {
+            if (latestPublicPem) downloadBlob(latestPublicPem, 'public.pem', 'application/octet-stream');
+        });
         document.getElementById('btn-key').addEventListener('click', function() {
             if (latestKeyPem) downloadBlob(latestKeyPem, 'private.key', 'application/octet-stream');
         });
         document.getElementById('btn-csr').addEventListener('click', function() {
             if (latestCsrPem) downloadBlob(latestCsrPem, 'request.csr', 'application/octet-stream');
         });
-        document.getElementById('btn-config').addEventListener('click', function() {
-            if (latestConfig) downloadBlob(latestConfig, 'openssl.cnf', 'text/plain');
-        });
 
         document.getElementById('results').addEventListener('click', function(e) {
             var btn = e.target && e.target.closest ? e.target.closest('.box-copy') : null;
             if (!btn) return;
             var copyData = {
-                config: latestConfig,
                 commands: latestCommands,
+                public: latestPublicPem,
                 key: latestKeyPem,
                 csr: latestCsrPem
             };
@@ -381,10 +384,10 @@
                 applyDefaults();
             }
             latestKeyPem = '';
+            latestPublicPem = '';
             latestCsrPem = '';
-            latestConfig = '';
             latestCommands = '';
-            ['btn-copy-key', 'btn-copy-csr', 'btn-key', 'btn-csr', 'btn-config'].forEach(function(id) {
+            ['btn-copy-public', 'btn-copy-key', 'btn-copy-csr', 'btn-public', 'btn-key', 'btn-csr'].forEach(function(id) {
                 document.getElementById(id).disabled = true;
             });
             document.getElementById('results').innerHTML = resultsPlaceholderHTML;
@@ -454,7 +457,7 @@
             var resultsDiv = document.getElementById('results');
             setStatus('Generating...', 'busy');
             resultsDiv.innerHTML = '<div class="busy">Generating key and CSR...</div>';
-            ['btn-key', 'btn-csr', 'btn-config'].forEach(function(id) {
+            ['btn-public', 'btn-key', 'btn-csr'].forEach(function(id) {
                 document.getElementById(id).disabled = true;
             });
             saveState();
@@ -476,7 +479,6 @@
             }
 
             var isECDSA = keySel.indexOf('ECDSA') === 0;
-            var keyType = isECDSA ? 'ECDSA' : 'RSA';
             var curve, keysize, hashAlg, sigAlg, oidAlg;
             if (isECDSA) {
                 keysize = keySel;
@@ -543,7 +545,7 @@
                 var pkcs8Bytes = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
 
                 var keyPem = encodePEM('PRIVATE KEY', pkcs8Bytes);
-                var config = buildOpenSSLConfig(cn, o, ou, l, st, c, dnsSans, ipSans, emailSans, uriSans, keyType, keysize);
+                var publicPem = encodePEM('PUBLIC KEY', spkiBytes);
 
                 var tbsCertRequest = buildTBSCertRequest(cn, o, ou, l, st, c, spkiBytes, dnsSans, ipSans, emailSans, uriSans);
                 var signature = await crypto.subtle.sign(sigAlg, keyPair.privateKey, tbsCertRequest);
@@ -556,31 +558,49 @@
                 var csrBytes = buildCertificationRequest(tbsCertRequest, sigBytes, oidAlg, isECDSA);
                 var csrPem = encodePEM('CERTIFICATE REQUEST', csrBytes);
 
+                var allSans = dnsSans.concat(ipSans, emailSans, uriSans);
+                var sanHasComma = allSans.some(function(value) { return value.indexOf(',') >= 0; });
+                var reqCmd;
+                if (sanHasComma) {
+                    reqCmd = 'openssl req -new -key private.key -out request.csr -config /dev/stdin <<\'OPENSSL_CNF\'\n' +
+                        buildInlineConfig(c, st, l, o, ou, cn, dnsSans, ipSans, emailSans, uriSans) +
+                        'OPENSSL_CNF';
+                } else {
+                    reqCmd = 'openssl req -new -key private.key -out request.csr -subj "' +
+                        buildSubjectArg(c, st, l, o, ou, cn) + '"';
+                    var sanList = buildSanList(dnsSans, ipSans, emailSans, uriSans);
+                    if (sanList) {
+                        reqCmd += ' -addext "subjectAltName=' + sanList + '"';
+                    }
+                }
+
                 var opensslCmd;
                 if (isECDSA) {
                     var ecCurve = curve === 'P-384' ? 'secp384r1' : (curve === 'P-521' ? 'secp521r1' : 'prime256v1');
                     opensslCmd = 'openssl ecparam -name ' + ecCurve + ' -genkey -noout -out private.key\n\n' +
-                        'openssl req -new -key private.key -out request.csr -config openssl.cnf\n\n' +
+                        'openssl pkey -in private.key -pubout -out public.pem\n\n' +
+                        reqCmd + '\n\n' +
                         'openssl req -text -noout -verify -in request.csr';
                 } else {
                     opensslCmd = 'openssl genrsa -out private.key ' + keysize + '\n\n' +
-                        'openssl req -new -key private.key -out request.csr -config openssl.cnf\n\n' +
+                        'openssl pkey -in private.key -pubout -out public.pem\n\n' +
+                        reqCmd + '\n\n' +
                         'openssl req -text -noout -verify -in request.csr';
                 }
 
                 resultsDiv.innerHTML =
                     '<h2>Results</h2>' +
                     '<div class="result-box">' +
-                    '<div class="box-header"><h3>Generated OpenSSL Configuration</h3>' +
-                    '<button type="button" class="box-copy" data-copy="config">Copy</button></div>' +
-                    '<pre><code>' + escapeHtml(config) + '</code></pre>' +
-                    '</div>' +
-                    '<div class="result-box">' +
                     '<div class="box-header"><h3>OpenSSL Commands</h3>' +
                     '<button type="button" class="box-copy" data-copy="commands">Copy</button></div>' +
-                    '<pre><code>' + escapeHtml(opensslCmd) + '</code></pre>' +
+                    '<pre class="cmd-block"><code>' + escapeHtml(opensslCmd) + '</code></pre>' +
                     '</div>' +
-                    '<div class="key-csr-grid">' +
+                    '<div class="key-grid">' +
+                    '<div class="result-box">' +
+                    '<div class="box-header"><h3>Public Key</h3>' +
+                    '<button type="button" class="box-copy" data-copy="public">Copy</button></div>' +
+                    '<pre><code>' + escapeHtml(publicPem) + '</code></pre>' +
+                    '</div>' +
                     '<div class="result-box">' +
                     '<div class="box-header"><h3>Private Key</h3>' +
                     '<button type="button" class="box-copy" data-copy="key">Copy</button></div>' +
@@ -593,15 +613,16 @@
                     '</div>' +
                     '</div>';
 
+                latestPublicPem = publicPem;
                 latestKeyPem = keyPem;
                 latestCsrPem = csrPem;
-                latestConfig = config;
                 latestCommands = opensslCmd;
+                document.getElementById('btn-copy-public').disabled = false;
                 document.getElementById('btn-copy-key').disabled = false;
                 document.getElementById('btn-copy-csr').disabled = false;
+                document.getElementById('btn-public').disabled = false;
                 document.getElementById('btn-key').disabled = false;
                 document.getElementById('btn-csr').disabled = false;
-                document.getElementById('btn-config').disabled = false;
                 setStatus('Ready');
             } catch (err) {
                 setStatus('Error', 'error');
@@ -995,49 +1016,93 @@ function bytesToBase64(bytes) {
             URL.revokeObjectURL(url);
         }
 
-        function buildOpenSSLConfig(cn, o, ou, l, st, c, dnsSans, ipSans, emailSans, uriSans, keyType, keysize) {
-            var sb = '[req]\n';
-            sb += 'distinguished_name = req_distinguished_name\n';
-            sb += 'prompt = no\n';
-            if (keyType === 'RSA' && typeof keysize === 'number') {
-                sb += 'default_bits = ' + keysize + '\n';
+        // Commands use POSIX-style double-quoted arguments (Git Bash, macOS, Linux).
+        function escapeOpenSSLArg(value, escapeSlash, escapeComma) {
+            var text = String(value);
+            text = text.replace(/\\/g, function() { return '\\\\\\\\'; });
+            if (escapeSlash) {
+                text = text.replace(/\//g, function() { return '\\/'; });
             }
-            var hasSan = dnsSans.length > 0 || ipSans.length > 0 || emailSans.length > 0 || uriSans.length > 0;
-            if (hasSan) {
-                sb += 'req_extensions = v3_req\n';
+            if (escapeComma) {
+                text = text.replace(/,/g, function() { return '\\,'; });
             }
-            sb += '\n[req_distinguished_name]\n';
-            if (cn) sb += 'CN = ' + cn + '\n';
-            if (o) sb += 'O = ' + o + '\n';
-            if (ou) sb += 'OU = ' + ou + '\n';
-            if (l) sb += 'L = ' + l + '\n';
-            if (st) sb += 'ST = ' + st + '\n';
-            if (c) sb += 'C = ' + c + '\n';
-            if (hasSan) {
-                sb += '\n[v3_req]\n';
-                sb += 'subjectAltName = @alt_names\n\n';
-                sb += '[alt_names]\n';
-                var idx = 1;
-                for (var i = 0; i < dnsSans.length; i++) {
-                    sb += 'DNS.' + idx + ' = ' + dnsSans[i] + '\n';
-                    idx++;
-                }
-                for (var i = 0; i < ipSans.length; i++) {
-                    if (ipSans[i].indexOf(':') >= 0) {
-                        sb += 'IP.' + idx + ' = [' + ipSans[i] + ']\n';
-                    } else {
-                        sb += 'IP.' + idx + ' = ' + ipSans[i] + '\n';
-                    }
-                    idx++;
-                }
-                for (var i = 0; i < emailSans.length; i++) {
-                    sb += 'email.' + idx + ' = ' + emailSans[i] + '\n';
-                    idx++;
-                }
-                for (var i = 0; i < uriSans.length; i++) {
-                    sb += 'URI.' + idx + ' = ' + uriSans[i] + '\n';
-                    idx++;
-                }
+            text = text.replace(/"/g, function() { return '\\"'; });
+            text = text.replace(/\$/g, function() { return '\\$'; });
+            text = text.replace(/`/g, function() { return '\\`'; });
+            return text;
+        }
+
+        function buildSubjectArg(c, st, l, o, ou, cn) {
+            var parts = [];
+            if (c) parts.push('/C=' + escapeOpenSSLArg(c, true, false));
+            if (st) parts.push('/ST=' + escapeOpenSSLArg(st, true, false));
+            if (l) parts.push('/L=' + escapeOpenSSLArg(l, true, false));
+            if (o) parts.push('/O=' + escapeOpenSSLArg(o, true, false));
+            if (ou) parts.push('/OU=' + escapeOpenSSLArg(ou, true, false));
+            if (cn) parts.push('/CN=' + escapeOpenSSLArg(cn, true, false));
+            return parts.join('');
+        }
+
+        function buildSanList(dnsSans, ipSans, emailSans, uriSans) {
+            var parts = [];
+            var i;
+            for (i = 0; i < dnsSans.length; i++) {
+                parts.push('DNS:' + escapeOpenSSLArg(dnsSans[i], false, true));
+            }
+            for (i = 0; i < ipSans.length; i++) {
+                parts.push('IP:' + escapeOpenSSLArg(ipSans[i], false, true));
+            }
+            for (i = 0; i < emailSans.length; i++) {
+                parts.push('email:' + escapeOpenSSLArg(emailSans[i], false, true));
+            }
+            for (i = 0; i < uriSans.length; i++) {
+                parts.push('URI:' + escapeOpenSSLArg(uriSans[i], false, true));
+            }
+            return parts.join(',');
+        }
+
+        function escapeConfigValue(value) {
+            var text = String(value);
+            text = text.replace(/\\/g, function() { return '\\\\'; });
+            text = text.replace(/\$/g, function() { return '\\$'; });
+            text = text.replace(/"/g, function() { return '\\"'; });
+            text = text.replace(/`/g, function() { return '\\`'; });
+            text = text.replace(/#/g, function() { return '\\#'; });
+            return text;
+        }
+
+        // OpenSSL's short-form SAN list cannot contain commas, so fall back to
+        // an inline config here-doc (still no config file on disk) when needed.
+        function buildInlineConfig(c, st, l, o, ou, cn, dnsSans, ipSans, emailSans, uriSans) {
+            var sb = '[req]\n' +
+                'distinguished_name = dn\n' +
+                'prompt = no\n' +
+                'req_extensions = v3_req\n\n' +
+                '[dn]\n';
+            if (c) sb += 'C = ' + escapeConfigValue(c) + '\n';
+            if (st) sb += 'ST = ' + escapeConfigValue(st) + '\n';
+            if (l) sb += 'L = ' + escapeConfigValue(l) + '\n';
+            if (o) sb += 'O = ' + escapeConfigValue(o) + '\n';
+            if (ou) sb += 'OU = ' + escapeConfigValue(ou) + '\n';
+            if (cn) sb += 'CN = ' + escapeConfigValue(cn) + '\n';
+            sb += '\n[v3_req]\nsubjectAltName = @alt_names\n\n[alt_names]\n';
+            var idx = 1;
+            var i;
+            for (i = 0; i < dnsSans.length; i++) {
+                sb += 'DNS.' + idx + ' = ' + escapeConfigValue(dnsSans[i]) + '\n';
+                idx++;
+            }
+            for (i = 0; i < ipSans.length; i++) {
+                sb += 'IP.' + idx + ' = ' + escapeConfigValue(ipSans[i]) + '\n';
+                idx++;
+            }
+            for (i = 0; i < emailSans.length; i++) {
+                sb += 'email.' + idx + ' = ' + escapeConfigValue(emailSans[i]) + '\n';
+                idx++;
+            }
+            for (i = 0; i < uriSans.length; i++) {
+                sb += 'URI.' + idx + ' = ' + escapeConfigValue(uriSans[i]) + '\n';
+                idx++;
             }
             return sb;
         }

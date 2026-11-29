@@ -6,8 +6,8 @@ A strictly frontend CSR (Certificate Signing Request) generator that runs entire
 
 - **RSA & ECDSA**: Key generation and CSR signing via the browser's built-in `crypto.subtle` Web Crypto API
 - **ASN.1 DER encoding**: Minimal inline encoder builds the CSR structure (TBSCertRequest, AlgorithmIdentifier, signature) with proper PKCS#10 extensionRequest attribute encoding
-- **OpenSSL companion output**: Generates a ready-to-use `openssl.cnf` config plus the equivalent OpenSSL CLI commands
-- **Copy & download**: Copy the key, CSR, or config to the clipboard, or download them as files
+- **Inlined OpenSSL commands**: Reproduces the CSR with `-subj` and `-addext` — no `openssl.cnf` file needed
+- **Copy & download**: Copy the keys, CSR, or commands to the clipboard, or download the keys and CSR as files
 - **Dark mode**: Light/dark theme toggle, persisted in `localStorage`
 - **State persistence**: Subject fields, SANs, and key selection are saved in `localStorage`
 - **Locale inference**: City, state, and country are pre-filled from the browser's timezone/locale
@@ -21,7 +21,7 @@ A strictly frontend CSR (Certificate Signing Request) generator that runs entire
 4. Add Subject Alternative Names as needed (DNS, IP, Email, URI)
 5. Pick a key type: RSA-2048 / RSA-3072 / RSA-4096 (default) or ECDSA P-256 / P-384 / P-521
 6. Click "Generate CSR"
-7. Review the results, then copy or download the private key, CSR, and OpenSSL config
+7. Review the results, then copy or download the public key, private key, and CSR, or copy the OpenSSL commands
 
 ## Key Types
 
@@ -48,12 +48,12 @@ require the hostname to be present in the SAN extension.
 
 After generating, the results panel shows four blocks, each with a copy button:
 
-- **OpenSSL Configuration** — a ready-to-use `openssl.cnf` for reproducing the CSR from the command line
-- **OpenSSL Commands** — the equivalent OpenSSL CLI commands
+- **OpenSSL Commands** — key generation, public key derivation, and an inlined `openssl req` using `-subj` and `-addext` (OpenSSL 1.1.1+)
+- **Public Key** — SPKI PEM (`-----BEGIN PUBLIC KEY-----`)
 - **Private Key** — PKCS#8 PEM
 - **CSR** — PKCS#10 PEM (`-----BEGIN CERTIFICATE REQUEST-----`)
 
-The toolbar also provides copy and download buttons (Key, CSR, Config).
+The toolbar also provides copy and download buttons (Public, Private, CSR). The generated commands use POSIX-style quoting (Git Bash, macOS, Linux); on PowerShell/cmd, values containing backslashes may need manual adjustment. If a SAN contains a comma, OpenSSL's short-form `-addext` list cannot represent it, so the command automatically switches to an inline config here-doc (still no config file on disk).
 
 ## File Structure
 
