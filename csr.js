@@ -362,6 +362,16 @@
             if (loc.state) document.getElementById('st').value = loc.state;
         }
 
+        function applyLocaleDefaultsIfEmpty() {
+            var loc = inferLocale();
+            var cEl = document.getElementById('c');
+            var lEl = document.getElementById('l');
+            var stEl = document.getElementById('st');
+            if (!cEl.value && loc.country) cEl.value = loc.country;
+            if (!lEl.value && loc.city) lEl.value = loc.city;
+            if (!stEl.value && loc.state) stEl.value = loc.state;
+        }
+
         function resetForm() {
             try { localStorage.removeItem(STATE_KEY); } catch (e) {}
             stateLoaded = false;
@@ -378,10 +388,9 @@
             clearSanRows();
             normalizeSANRows();
             syncCNToSAN();
+            applyDefaults();
             if (gmPrefilled) {
                 applyGmPrefill();
-            } else {
-                applyDefaults();
             }
             latestKeyPem = '';
             latestPublicPem = '';
@@ -403,6 +412,7 @@
         if (hasSaved) {
             applyState(saved);
             stateLoaded = true;
+            applyLocaleDefaultsIfEmpty();
         } else {
             applyDefaults();
         }
@@ -436,9 +446,6 @@
             gmPrefilled = true;
             document.getElementById('o').value = 'General Motors LLC';
             document.getElementById('ou').value = 'Digital Product Engineering';
-            document.getElementById('l').value = 'Warren';
-            document.getElementById('st').value = 'Michigan';
-            document.getElementById('c').value = 'US';
         }
 
         fetch('https://dmoruzzi.com/api/0.0.0/ip', {

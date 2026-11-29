@@ -78,6 +78,6 @@ The Web Crypto API is supported in all modern browsers:
 - Private keys never leave the browser
 - Strict CSP header (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://dmoruzzi.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`)
 - External JavaScript file (no inline scripts)
-- No third-party scripts or analytics — the only external request is an IP lookup against `dmoruzzi.com` used to pre-fill subject fields (e.g., General Motors network detection); disabling this call keeps the page fully offline
+- No third-party scripts or analytics — the only external request is an IP lookup against `dmoruzzi.com` used to pre-fill Organization/OU on detected General Motors networks; City/State/Country always come from the browser locale; disabling this call keeps the page fully offline
 - All ASN.1 DER encoding follows PKCS#10 RFC 2986 specification
 - Security headers: `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`
